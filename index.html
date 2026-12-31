@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mahjong - Chaos for Order</title>
+<meta name="description" content="3D mahjong built from a real 152-tile set: traditional rules with computer opponents, and tile matching.">
+<meta name="theme-color" content="#17100d">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header id="top">
+  <h1 class="sr">Mahjong</h1>
+  <div id="bar">
+    <button id="btnMenu" type="button">Menu</button>
+    <p id="status"></p>
+    <div id="tools" role="toolbar" aria-label="Game tools"></div>
+  </div>
+  <ol id="seats" aria-label="Players"></ol>
+</header>
+<main id="play" aria-label="Mahjong table">
+  <canvas id="view" aria-hidden="true"></canvas>
+  <div id="overlay"></div>
+  <div id="tip" aria-hidden="true" hidden></div>
+  <section id="actions" aria-label="Your move">
+    <p id="prompt"></p>
+    <div id="buttons"></div>
+  </section>
+</main>
+<div id="live" class="sr" role="status" aria-live="polite"></div>
+<div id="alert" class="sr" role="alert"></div>
+<div id="dialogs"></div>
+<noscript>This game needs JavaScript and WebGL.</noscript>
+
+<script src="js/lib/three.global.js"></script>
+<script src="js/assets.js"></script>
+<script src="js/tiles.js"></script>
+<script src="js/hand.js"></script>
+<!-- Rule sets: add yours here -->
+<script src="js/rules/common.js"></script>
+<script src="js/rules/simple.js"></script>
+<script src="js/rules/hongkong.js"></script>
+<script src="js/rules/taiwan.js"></script>
+<script src="js/rules/riichi.js"></script>
+<script src="js/rules/american.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/layouts.js"></script>
+<script src="js/matching.js"></script>
+<script src="js/faces.js"></script>
+<script src="js/stage.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/ui.js"></script>
+<!-- Game modes: add yours here -->
+<script src="js/modes/traditional.js"></script>
+<script src="js/modes/match.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
