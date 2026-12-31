@@ -2,6 +2,8 @@
 
 A 3D mahjong table for the browser, built with Three.js and modeled on a real 152-tile set from Five Below. By Chaos for Order.
 
+[Production URL](https://chaoaj.github.io/mahjong6)
+
 The tile faces come from a photo of the set. The board, pine case, brass hardware, clear racks and dice are modeled from the product photos.
 
 ## Play
