@@ -22,21 +22,27 @@ window.MJ = window.MJ || {};
       if (this.mode) this.mode.stop();
       U.clearOverlay(); U.closeAll(); this.modeId = id; this.cfg = cfg; $('seats').replaceChildren(); if (document.activeElement) document.activeElement.blur();
       this.boardPts(); this.mode = null; this.mode = MJ.modes[id].start(cfg);
-      if (id === 'traditional') { this.handH = -1; this.setHandHeight(this.stage.handLayout(MJ.rules[cfg.rules].handSize + 1, true).height); }
     },
-    again() { this.start(this.modeId, this.cfg); },
+    again() { if (this.mode && this.mode.again) this.mode.again(); else this.start(this.modeId, this.cfg); },
 
-    menu() {
-      const saved = store.get('setup', {}); let id = MJ.modes[saved.mode] ? saved.mode : 'traditional';
+    /** join: a table code from an invitation link. */
+    menu(join) {
+      const saved = store.get('setup', {}); if (join) { saved.mode = 'online'; saved.online = { ...saved.online, role: 'join', code: join }; }
+      let id = MJ.modes[saved.mode] ? saved.mode : 'traditional';
       const cfgs = {}; for (const [k, m] of Object.entries(MJ.modes)) cfgs[k] = { ...JSON.parse(JSON.stringify(m.defaults)), ...(saved[k] || {}) };
       if (cfgs.traditional && !MJ.rules[cfgs.traditional.rules]) cfgs.traditional.rules = 'hongkong';
-      const save = () => store.set('setup', { mode: id, ...cfgs }), form = h('div');
+      const err = h('p.error', { role: 'alert' }), go = h('button.main', { type: 'button', onclick: () => {
+        save(); const bad = MJ.modes[id].check && MJ.modes[id].check(cfgs[id]); form.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
+        if (bad) { err.textContent = bad.text; const f = form.querySelector(`[data-field="${bad.id}"]`); if (f) { f.setAttribute('aria-invalid', 'true'); f.focus(); } return; }
+        this.start(id, cfgs[id]);
+      } });
+      const save = () => { store.set('setup', { mode: id, ...cfgs }); err.textContent = ''; go.textContent = MJ.modes[id].startLabel ? MJ.modes[id].startLabel(cfgs[id]) : 'Start game'; }, form = h('div');
       const draw = () => form.replaceChildren(MJ.modes[id].form(cfgs[id], save));
-      draw();
+      draw(); save();
       const d = dialog({
         title: 'Mahjong', id: 'menu', onclose: () => { if (!this.mode) this.idle(); },
         body: [U.radios('Game', 'mode', Object.entries(MJ.modes).map(([k, m]) => [k, m.name, m.blurb]), id, v => { id = v; draw(); save(); }, 'cards modes'), form],
-        foot: [h('button.main', { type: 'button', onclick: () => { save(); this.start(id, cfgs[id]); } }, 'Start game'), h('button', { type: 'button', onclick: () => U.helpDialog(id === 'traditional' ? cfgs.traditional.rules : null) }, 'How to play'), h('button', { type: 'button', onclick: U.settingsDialog }, 'Settings')],
+        foot: [err, go, h('button', { type: 'button', onclick: () => U.helpDialog(id === 'traditional' ? cfgs.traditional.rules : null) }, 'How to play'), h('button', { type: 'button', onclick: () => MJ.reference.open(cfgs.traditional.rules) }, 'Hands and scoring'), h('button', { type: 'button', onclick: U.settingsDialog }, 'Settings')],
       });
       return d;
     },
@@ -84,6 +90,9 @@ window.MJ = window.MJ || {};
     else if (app.mode && app.mode.key && app.mode.key(k)) e.preventDefault();
   });
 
+  $('overlay').addEventListener('scroll', e => { e.target.scrollTop = e.target.scrollLeft = 0; }); // focus must never shift the buttons off their tiles
+  $('toTiles').addEventListener('click', () => { if (document.querySelector('#overlay [role=group] button')) U.focusTile(); else ($('buttons').querySelector('button') || $('btnMenu')).focus(); });
+
   // ---- go --------------------------------------------------------------------
   $('btnMenu').addEventListener('click', () => app.menu());
   MJ.faces.setLabels(settings.labels);
@@ -91,6 +100,8 @@ window.MJ = window.MJ || {};
     try { app.stage = new MJ.Stage($('view')); } catch (e) { console.error(e); U.dialog({ title: '3D graphics are unavailable', narrow: true, body: h('p', {}, 'This game needs WebGL. Turn on hardware acceleration in your browser settings, or try another browser.') }); return; }
     app.stage.onView = U.place; U.applySettings(); app.boardPts(); app.stage.view.el = 62; app.stage.home = { az: 0, el: 62 }; app.layout(); app.display(); pointer($('view'));
     let last = ''; new ResizeObserver(() => { const k = $('play').clientWidth + 'x' + $('play').clientHeight; if (k === last) return; last = k; app.layout(); if (app.mode && app.mode.relayout) app.mode.relayout(); }).observe($('play'));
-    $('status').textContent = 'Chaos for Order'; app.menu();
+    $('status').textContent = 'Chaos for Order';
+    const join = MJ.net.cleanCode(location.search); if (join) history.replaceState(null, '', location.pathname); // so a reload doesn't rejoin by itself
+    app.menu(join);
   }).catch(e => { console.error(e); $('status').textContent = 'The tile art could not be loaded.'; });
 })();

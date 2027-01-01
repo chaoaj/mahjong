@@ -307,11 +307,13 @@ window.MJ = window.MJ || {};
 
     // ---- the player's own hand, drawn large along the bottom -----------------
     /** Work out rows and sizes so tiles stay big enough to tap on any screen. */
-    handLayout(n, gap) {
+    handLayout(n, gap, tiles) {
       const portrait = this.h > this.w, maxH = this.h * (portrait ? .3 : .25), pad = 10; let best = null;
       for (let rows = 1; rows <= 3; rows++) {
-        const per = Math.ceil(n / rows), tw = Math.min(portrait ? 74 : 82, (this.w - 2 * pad) / (per * 1.04 + (gap ? .35 : 0)), (maxH / rows) / (TH / TW * 1.13));
-        if (!best || tw > best.tw * 1.12) best = { rows, per, tw };
+        // Lesson hands are grouped into sets, so break rows between groups.
+        const cut = tiles && rows === 2 ? tiles.map((t, i) => (t.gap ? i : 0)).filter(Boolean).sort((a, b) => Math.abs(a - n / 2) - Math.abs(b - n / 2))[0] : 0;
+        const per = cut ? Math.max(cut, n - cut) : Math.ceil(n / rows), gaps = tiles ? Math.ceil(tiles.filter(t => t.gap).length / rows) : gap ? 1 : 0, tw = Math.min(portrait ? 74 : 82, (this.w - 2 * pad) / (per * 1.04 + gaps * .35), (maxH / rows) / (TH / TW * 1.13));
+        if (!best || tw > best.tw * 1.12) best = { rows, per, tw, cut };
       }
       const th = best.tw * TH / TW; return { ...best, th, height: Math.ceil(best.rows * th * 1.12 + 10) };
     }
@@ -319,9 +321,9 @@ window.MJ = window.MJ || {};
     showHand(tiles, animate = true) {
       const n = tiles.length; this.handRects.clear(); this.lastHand = tiles;
       if (!n) { this.hand.sync([], performance.now(), 0); this.handTray.visible = false; this.dirty = true; return 0; }
-      const L = this.handLayout(n, tiles.some(t => t.gap)), k = L.tw / TW, step = L.tw * 1.04, targets = [], quat = Q(.3, 0, 0);
+      const many = tiles.filter(t => t.gap).length > 1, L = this.handLayout(n, tiles.some(t => t.gap), many ? tiles : null), from = r => (L.cut ? [0, L.cut, n][r] : r * L.per), k = L.tw / TW, step = L.tw * 1.04, targets = [], quat = Q(.3, 0, 0);
       for (let r = 0; r < L.rows; r++) {
-        const row = tiles.slice(r * L.per, (r + 1) * L.per), extra = row.reduce((a, t) => a + (t.gap ? .35 * L.tw : 0), 0);
+        const row = tiles.slice(from(r), from(r + 1)).map((t, i) => (i ? t : { ...t, gap: false })), extra = row.reduce((a, t) => a + (t.gap ? .35 * L.tw : 0), 0);
         let x = (this.w - (row.length * step - (step - L.tw)) - extra) / 2 + L.tw / 2; const y = 6 + (L.rows - 1 - r) * L.th * 1.12 + L.th / 2;
         for (const t of row) {
           if (t.gap) x += .35 * L.tw;

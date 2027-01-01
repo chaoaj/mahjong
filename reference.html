@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mahjong hands and scoring - Chaos for Order</title>
+<meta name="description" content="Printable quick reference for mahjong hand types and scoring.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="sheet">
+<header class="no-print">
+  <a href="index.html">Back to the game</a>
+  <label for="rules">Rules</label>
+  <select id="rules"></select>
+  <button id="print" type="button">Print</button>
+</header>
+<main>
+  <h1 id="title">Mahjong hands and scoring</h1>
+  <p class="note">A green line under a set means it was claimed from a discard.</p>
+  <div id="sheet"></div>
+</main>
+<noscript>This page needs JavaScript to draw the tiles.</noscript>
+<script src="js/assets.js"></script>
+<script src="js/tiles.js"></script>
+<script src="js/hand.js"></script>
+<script src="js/rules/common.js"></script>
+<script src="js/rules/simple.js"></script>
+<script src="js/rules/hongkong.js"></script>
+<script src="js/rules/taiwan.js"></script>
+<script src="js/rules/riichi.js"></script>
+<script src="js/rules/american.js"></script>
+<script src="js/faces.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/reference.js"></script>
+<script>
+  (function () {
+    var pick = document.getElementById('rules'), asked = new URLSearchParams(location.search).get('rules');
+    Object.values(MJ.rules).forEach(function (r) { pick.append(new Option(r.name, r.id)); });
+    pick.value = MJ.rules[asked] ? asked : 'hongkong';
+    function draw() {
+      var name = MJ.rules[pick.value].name + ': hands and scoring';
+      document.getElementById('title').textContent = name; document.title = name + ' - Mahjong';
+      document.getElementById('sheet').replaceChildren.apply(document.getElementById('sheet'), MJ.reference.sheet(pick.value, 2));
+      history.replaceState(null, '', '?rules=' + pick.value);
+    }
+    MJ.faces.setLabels(MJ.ui.settings.labels);
+    MJ.faces.ready.then(draw); pick.addEventListener('change', draw);
+    document.getElementById('print').addEventListener('click', function () { window.print(); });
+  })();
+</script>
+</body>
+</html>

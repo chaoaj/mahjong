@@ -17,8 +17,8 @@ window.MJ = window.MJ || {};
   const kind = id => MJ.kindOf[id];
 
   class Engine {
-    constructor({ rules, opt, n, agents, names, rng = Math.random, length = 'round', emit = async () => {} }) {
-      Object.assign(this, { rules, opt, n, agents, rng, length, onEvent: emit });
+    constructor({ rules, opt, n, agents, names, rng = Math.random, length = 'round', emit = async () => {}, deck = null }) {
+      Object.assign(this, { rules, opt, n, agents, rng, length, deck, onEvent: emit }); // deck: lessons use it to stack the wall
       this.names = names || agents.map((_, i) => 'Player ' + (i + 1));
       this.scores = new Array(n).fill(rules.startScore);
       this.dealer = 0; this.round = 0; this.repeat = 0; this.sticks = 0; this.handNo = 0;
@@ -114,7 +114,7 @@ window.MJ = window.MJ || {};
     // ---- one hand ---------------------------------------------------------
     setup() {
       const ids = MJ.tileset(this.rules, this.opt, this.n);
-      this.wall = MJ.shuffle(ids, this.rng);
+      this.wall = this.deck ? this.deck(ids) : MJ.shuffle(ids, this.rng);
       this.wallShort = this.opt.shortWall && this.n < 4;
       this.front = this.back = 0; this.handNo++;
       this.dice = [1 + Math.floor(this.rng() * 6), 1 + Math.floor(this.rng() * 6)];

@@ -10,7 +10,7 @@ window.MJ = window.MJ || {};
     if (cls.length) e.className = cls.join(' ');
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v == null || v === false) continue;
-      if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k in e && typeof v !== 'string') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+      if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k in e && typeof v !== 'string' && k !== 'maxlength') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
     }
     for (const c of kids.flat(9)) if (c != null && c !== false) e.append(c);
     return e;
@@ -72,7 +72,8 @@ window.MJ = window.MJ || {};
   }
   function field(o, value, onchange) {
     const id = 'f' + (++uid), hid = o.help ? id + 'h' : null; let input;
-    if (o.type === 'check') input = h('input', { type: 'checkbox', id, checked: !!value, 'aria-describedby': hid, onchange: e => onchange(e.target.checked) });
+    if (o.type === 'text') input = h('input', { type: 'text', id, value: value || '', maxlength: String(o.max || 40), autocomplete: o.auto || 'off', autocapitalize: o.caps || 'words', spellcheck: 'false', placeholder: o.hint || null, 'data-field': o.id || null, 'aria-describedby': hid, oninput: e => onchange(e.target.value) });
+    else if (o.type === 'check') input = h('input', { type: 'checkbox', id, checked: !!value, 'aria-describedby': hid, onchange: e => onchange(e.target.checked) });
     else input = h('select', { id, 'aria-describedby': hid, onchange: e => { const c = o.choices.find(c => String(c[0]) === e.target.value); onchange(c[0]); } }, o.choices.map(([v, l]) => h('option', { value: String(v), selected: String(v) === String(value) }, l)));
     return h('div.field', {}, h('label', { for: id }, o.label), input, o.help ? h('small', { id: hid }, o.help) : null);
   }
@@ -89,31 +90,41 @@ window.MJ = window.MJ || {};
     $('buttons').replaceChildren(...list.map(a => h('button' + (a.main ? '.main' : ''), { type: 'button', onclick: a.on, 'aria-pressed': a.pressed == null ? null : String(a.pressed), 'aria-label': a.desc || null }, a.icon, a.label)));
     if ((focus || had) && list.length && !document.querySelector('dialog[open]')) $('buttons').firstElementChild.focus();
   }
+  /** A short notice near the top of the table. Callers announce it with say(). */
+  let toastTimer = 0;
+  function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 7000); }
   function tools(list) {
     $('tools').replaceChildren(...list.map(a => h('button', { type: 'button', onclick: a.on, 'aria-label': a.desc || null, 'aria-keyshortcuts': a.key || null }, a.label)));
   }
 
   // ---- keyboard and screen reader layer over the 3D tiles --------------------------------
   const layer = { groups: {}, list: new Map() };
-  /** list: [{key, label, rect:()=>{x,y,w,h}, pressed, on}]. Arrow keys move to the nearest tile. */
+  /** list: [{key, label, rect:()=>{x,y,w,h}, pressed, on}]. Tab steps through every tile in order; arrow keys jump to the nearest one. */
   function overlay(group, label, list) {
     let g = layer.groups[group];
-    if (!g) { g = layer.groups[group] = { el: h('div', { role: 'group' }), items: new Map() }; $('overlay').append(g.el); g.el.addEventListener('keydown', e => arrows(g, e)); }
-    g.el.setAttribute('aria-label', label); g.el.hidden = !list.length;
+    if (!g) { g = layer.groups[group] = { el: h('div', { role: 'group' }), items: new Map(), skip: h('button.skip', { type: 'button', onclick: () => { const t = document.querySelector('#buttons button') || document.querySelector('#tools button') || $('btnMenu'); t.focus(); } }, 'Skip past the tiles') }; $('overlay').append(g.skip, g.el); g.el.addEventListener('keydown', e => arrows(g, e)); }
+    g.el.setAttribute('aria-label', label); g.el.hidden = !list.length; g.skip.hidden = list.length < 8;
     const keep = new Set(list.map(l => l.key)), focused = document.activeElement, lostFocus = [...g.items.values()].some(x => x.el === focused && !keep.has(x.key));
     const old = lostFocus && focused.getBoundingClientRect();
     for (const [k, x] of g.items) if (!keep.has(k)) { x.el.remove(); g.items.delete(k); }
     list.forEach((l, i) => {
       let x = g.items.get(l.key);
-      if (!x) { x = { key: l.key, el: h('button', { type: 'button', tabindex: '-1' }) }; x.el.addEventListener('click', () => x.on && x.on()); x.el.addEventListener('focus', () => { g.items.forEach(y => { y.el.tabIndex = y === x ? 0 : -1; }); if (x.onfocus) x.onfocus(); }); g.items.set(l.key, x); }
+      if (!x) { x = { key: l.key, el: h('button', { type: 'button' }) }; x.el.addEventListener('click', () => x.on && x.on()); x.el.addEventListener('focus', () => { if (group !== 'hand') reveal(x); }); g.items.set(l.key, x); }
       Object.assign(x, l); x.el.textContent = l.label; x.el.setAttribute('aria-label', l.label);
       if (l.pressed == null) x.el.removeAttribute('aria-pressed'); else x.el.setAttribute('aria-pressed', String(l.pressed));
       if (g.el.children[i] !== x.el) { const f = document.activeElement === x.el; g.el.insertBefore(x.el, g.el.children[i] || null); if (f) x.el.focus(); }
     });
-    if (list.length && ![...g.items.values()].some(x => x.el.tabIndex === 0)) g.items.get(list[0].key).el.tabIndex = 0;
     place(); if (lostFocus && list.length) nearest(g, old).el.focus();
     return g;
   }
+  /** When zoomed in, slide the table so the focused tile is on screen. */
+  function reveal(x) {
+    const s = MJ.app.stage, r = x.rect && x.rect(); if (!r || s.view.zoom <= 1) return;
+    const R = s.rect, m = 8, over = (a, len, b, size) => (a < b + m ? b + m - a : a + len > b + size - m ? b + size - m - a - len : 0), dx = over(r.x, r.w, R.x, R.w), dy = over(r.y, r.h, R.y, R.h);
+    if (dx || dy) s.setView({ px: s.view.px + dx, py: s.view.py + dy });
+  }
+  /** Put the keyboard on a tile whose label contains this text, or on the first tile. */
+  function focusTile(text) { const b = [...document.querySelectorAll('#overlay [role=group] button')], t = (text && b.find(x => x.textContent.includes(text))) || b[0]; if (t) t.focus(); }
   const mid = r => [r.left + r.width / 2, r.top + r.height / 2];
   function nearest(g, r) { const [x, y] = mid(r); let b = null, bd = 1e9; for (const i of g.items.values()) { const [a, c] = mid(i.el.getBoundingClientRect()), d = Math.hypot(a - x, c - y); if (d < bd) { bd = d; b = i; } } return b; }
   function arrows(g, e) {
@@ -130,7 +141,7 @@ window.MJ = window.MJ || {};
       Object.assign(x.el.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
     }
   }
-  const clearOverlay = () => { for (const g of Object.values(layer.groups)) { g.el.remove(); } layer.groups = {}; };
+  const clearOverlay = () => { for (const g of Object.values(layer.groups)) { g.el.remove(); g.skip.remove(); } layer.groups = {}; };
 
   // ---- common dialogs ---------------------------------------------------------------------
   const SETTINGS = [
@@ -141,7 +152,7 @@ window.MJ = window.MJ || {};
     { id: 'shade', type: 'check', label: 'Shade blocked tiles in the matching game' },
     { id: 'motion', type: 'check', label: 'Animate tiles', help: 'Starts off if your device asks for reduced motion.' },
     { id: 'sound', type: 'check', label: 'Sound' },
-    { id: 'keys', type: 'check', label: 'Single-key shortcuts', help: 'H hint, V view, T table list, U undo, plus and minus to zoom.' },
+    { id: 'keys', type: 'check', label: 'Single-key shortcuts', help: 'H hint, R hands and scoring, V view, T table list, U undo, plus and minus to zoom.' },
   ];
   function settingsDialog() {
     dialog({ title: 'Settings', id: 'settings', body: SETTINGS.map(s => field(s, settings[s.id], v => { settings[s.id] = v; saveSettings(); })) });
@@ -164,18 +175,19 @@ window.MJ = window.MJ || {};
     const rules = Object.values(MJ.rules);
     dialog({
       title: 'How to play', id: 'help', body: [
-        h('h3', {}, 'Traditional mahjong'), h('p', {}, 'Build a winning hand by drawing and discarding, one tile at a time. Claim another player\'s discard when it completes a set.'),
+        h('p', {}, 'Brand new? Choose Learn in the menu for short lessons and guided hands.'), h('h3', {}, 'Traditional mahjong'), h('p', {}, 'Build a winning hand by drawing and discarding, one tile at a time. Claim another player\'s discard when it completes a set.'),
         h('h3', {}, 'Matching'), h('p', {}, 'Clear the board two tiles at a time. Pick two tiles that match. A tile can be picked when nothing is on top of it and its left or right side is open.'),
+        h('h3', {}, 'Playing with other people'), h('p', {}, 'On one device: choose how many people are sharing it. Tiles stay hidden while you pass it along. On separate devices: choose Online. One person hosts and shares the table code. The game runs on the host\'s device, so that page has to stay open.'),
         h('h3', {}, 'Rules for each version'),
         rules.map(r => h('details', { open: r.id === first }, h('summary', {}, r.name), h('div', {}, h('ul', {}, r.learn.map(t => h('li', {}, t)))))),
         h('h3', {}, 'The tiles'),
         h('p.note', {}, 'There are four of each suit tile, wind and dragon, one of each flower and season, and eight jokers: 152 in all.'),
         ...[['Characters', 0, 9], ['Dots', 9, 18], ['Bamboo', 18, 27], ['Winds and dragons', 27, 34], ['Flowers and seasons', 34, 42], ['Jokers (American-style only)', 42, 43]].map(([t, a, b]) => [h('h3', {}, t), h('ul.glyphs', {}, Array.from({ length: b - a }, (_, i) => pic(a + i, MJ.names[a + i])))]).flat(),
         h('h3', {}, 'Keyboard'),
-        h('ul', {}, ['Tab moves between your tiles, the buttons and the top bar.', 'Arrow keys move between tiles. Enter or Space picks one. Press again to discard.', 'H hint, V view, T table list, U undo. Plus and minus zoom.', 'Escape closes any window.'].map(t => h('li', {}, t))),
+        h('ul', {}, ['Tab moves to the next tile, then on to the buttons. Shift and Tab goes back.', 'Arrow keys also move between tiles. Home and End go to the first and last.', 'Enter or Space picks up a tile. Press again to discard it, or pick its match in the matching game.', 'The Skip past the tiles button appears when you Tab to it, just before the first tile.', 'H hint, R hands and scoring, V view, T table list, U undo. Plus and minus zoom.', 'Escape closes any window.'].map(t => h('li', {}, t))),
       ],
     });
   }
 
-  MJ.ui = { $, h, store, settings, saveSettings, applySettings, pause, say, dialog, closeAll, radios, field, tileRow, actions, tools, overlay, place, clearOverlay, settingsDialog, viewDialog, helpDialog, calm };
+  MJ.ui = { $, h, store, settings, saveSettings, applySettings, pause, say, dialog, closeAll, radios, field, tileRow, toast, actions, tools, overlay, focusTile, place, clearOverlay, settingsDialog, viewDialog, helpDialog, calm };
 })();

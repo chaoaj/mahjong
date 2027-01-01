@@ -105,6 +105,79 @@ const M = (type, s, open = true) => ({ type, k: Math.min(...K(s)), open, tiles: 
     ok(`${rules.id} ${n}p`, hands > 0);
   }
 }
+// ---- online tables: codes, trimmed events, and answers from guests ----------
+{
+  const N = MJ.net, codes = Array.from({ length: 200 }, N.makeCode);
+  ok('codes survive being typed loosely', codes.every(c => N.cleanCode(` ${c.slice(0, 3).toLowerCase()} - ${c.slice(3)} `) === c && N.cleanCode('https://x.io/mahjong/?join=' + c + '&a=1') === c));
+  ok('bad codes are refused', ['', 'ABC', 'ABCDEFG', 'ABC1DE', null, 'ABC<>!'].every(c => N.cleanCode(c) === ''));
+  ok('names are tidied', N.cleanName('  A\u202Eb \t c  ') === 'Ab c' && N.cleanName('x'.repeat(50)).length === 16, N.cleanName('  A\u202Eb \t c  '));
+  const view = { me: 0, players: [{ hand: [0, 4, 8, 144] }] }, turn = { win: null, kongs: [{}], swaps: [], discards: [0, 4], riichi: [4] };
+  const L = (w, o, a) => JSON.stringify(N.legal(w, o, view, a));
+  ok('legal answers pass', L('turn', turn, { type: 'discard', id: 4, riichi: true }) === '{"type":"discard","id":4,"riichi":true}' && L('turn', turn, { type: 'kong', index: 0 }) === '{"type":"kong","index":0}' && L('charleston', {}, { ids: [0, 4, 8] }) === '{"ids":[0,4,8]}');
+  const claim = { win: null, melds: [{ type: 'pung' }] };
+  ok('forged answers are refused', [L('turn', turn, { type: 'win' }), L('turn', turn, { type: 'discard', id: 99 }), L('turn', turn, { type: 'kong', index: 5 }), L('turn', turn, { type: 'kong', index: '0' }), L('turn', turn, null), L('claim', claim, { type: 'win' }), L('claim', claim, { type: 'pung', index: -1 }), L('charleston', {}, { ids: [0, 0, 4] }), L('charleston', {}, { ids: [0, 4, 144] }), L('charleston', {}, { ids: [0, 4, 12] })].every(x => x === 'null'));
+  // Play whole hands and read everything seat 1 would be sent
+  let bad = 0, sent = 0;
+  for (const rules of Object.values(MJ.rules)) {
+    const rng = MJ.seeded(77), e = new MJ.Engine({ rules, opt: MJ.defaultOptions(rules), n: 4, rng, length: 'hand', agents: [0, 1, 2, 3].map(() => MJ.makeAI('medium', rng)), emit: async (type, data) => {
+      if (type === 'handEnd') return; sent++;
+      const p = e.p, open = new Set(p.flatMap(q => [...q.melds.flatMap(m => m.tiles), ...q.flowers, ...q.discards.map(d => d.id)]));
+      const secret = [0, 2, 3].flatMap(s => p[s].hand).concat(e.wall.slice(e.front, e.wall.length - e.back)).filter(i => !open.has(i) && !e.doraIds.slice(0, e.doraShown).includes(i));
+      const note = N.trim(type, data, 1, e), told = note.id != null ? [note.id] : []; if (note.received) told.push(...note.received[1]);
+      if (told.some(i => secret.includes(i) && !p[1].hand.includes(i))) bad++;
+      if (type === 'draw' && data.seat !== 1 && 'id' in N.trim(type, data, 1, e)) bad++;
+      if (type === 'pass' && Object.keys(N.trim(type, data, 1, e).received).join() !== '1') bad++;
+      const v = e.viewFor(1); for (const q of v.players) if (q.seat !== 1 && (q.hand || q.drawn > -1 && q.drawn !== null)) bad++;
+      if (v.players[1].hand.some(i => secret.includes(i))) bad++;
+    } });
+    await e.playMatch();
+  }
+  ok('guests are never sent hidden tiles', bad === 0 && sent > 100, `${bad} of ${sent}`);
+}
+// ---- reference sheet: every example must score exactly what the sheet says ----
+{
+  const F = MJ.reference, T = { open: '*123m 456p 789s *555s 99p', closed: '123m 456p 789s 555s 99p' };
+  for (const [id, D] of Object.entries(F.DATA)) for (const p of D.parts) {
+    for (const e of p.list || []) {
+      const tiles = F.parse(e.h).flatMap(g => g.k), c = {}; tiles.forEach(k => { c[k] = (c[k] || 0) + 1; });
+      ok(`${id} sheet: ${e.n} uses real tiles`, Object.values(c).every(n => n <= 4) && tiles.length - F.parse(e.h).filter(g => g.k.length === 4).length === MJ.rules[id].handSize + 1, tiles.length);
+      const want = e.match || e.n, r = MJ.rules[id].score(F.context(id, e.h, e.w, e.x)), hit = r.items.find(i => i.n === want);
+      ok(`${id} sheet: ${e.n} = ${e.v}`, r.ok && hit && hit.v === +e.v, JSON.stringify(r.items));
+      if (e.open) { const gs = e.h.split(' '), i = gs.findIndex(g => g.length === 4 && !F.parse(e.w)[0].k.some(k => F.parse(g)[0].k.includes(k))); gs[i] = '*' + gs[i]; const o = MJ.rules[id].score(F.context(id, gs.join(' '), e.w)).items.find(x => x.n === want); ok(`${id} sheet: ${e.n} claimed = ${e.open}`, o && o.v === e.open, gs.join(' ')); }
+    }
+    for (const [n, , x, v = 1] of p.text || []) {
+      if (!x) continue;
+      let h = x.closed ? T.closed : T.open, w = x.single ? '9p' : '9s'; if (id === 'taiwan') h += x.closed ? ' 234s' : ' *234s'; if (id === 'riichi' && (x.riichi || x.doubleRiichi)) h = T.closed;
+      const r = MJ.rules[id].score(F.context(id, h, w, x)), hit = r.items.find(i => i.n === n); ok(`${id} sheet: ${n} = ${v}`, hit && hit.v === v, JSON.stringify(r.items));
+    }
+  }
+}
+// ---- lessons: play every one to the end, following the coach -----------------
+{
+  const { LESSONS, K, stack } = MJ.lessons, kind = id => MJ.kindOf[id];
+  for (const L of LESSONS) {
+    for (const s of L.steps || []) {
+      const all = s.hand ? K(s.hand.replace(/gap /g, '')) : [], n = `${L.id}: ${s.t}`;
+      if (s.ref) ok(n + ' is on the sheet', MJ.reference.DATA.hongkong.parts.some(p => (p.list || []).some(e => e.n === s.ref)));
+      if (s.task && s.task.pick) ok(n + ' can be solved', K(s.task.pick).every(k => all.includes(k)) && s.yes && s.task.no);
+      if (s.task && s.task.ask) ok(n + ' has an answer', s.task.ask[s.task.right] && s.yes && s.task.no);
+      if (s.check) { const r = MJ.rules.hongkong.score(MJ.reference.context('hongkong', s.check.h, s.check.w, { opt: { ...MJ.defaultOptions(MJ.rules.hongkong), flowers: false, min: 0 } })); ok(n + ' fan count', r.total === s.check.total && s.task.ask[s.task.right].startsWith(r.total + ' '), JSON.stringify(r)); }
+    }
+    if (!L.hand) continue;
+    const D = L.hand, R = MJ.rules[D.rules], beats = L.beats.slice(), rng = MJ.seeded(4); let pass = 0, res = null, bad = '';
+    const next = what => { const b = beats.shift(); if (!b || b.ask !== what) bad = bad || `expected ${b && (b.ask || b.on || 'end')}, got ${what}`; return b || {}; };
+    const me = {
+      turn: async (v, o) => { const b = next('turn'), hand = v.players[0].hand, id = hand.find(i => K(b.junk || '').includes(kind(i))); if (b.riichi && !o.riichi.includes(id)) bad = bad || 'no riichi'; return { type: 'discard', id: id ?? hand[0], riichi: !!b.riichi }; },
+      claim: async (v, o) => { const b = next('claim'); if (b.type === 'win') { if (!o.win) bad = bad || 'no win'; return { type: 'win' }; } const i = o.melds.findIndex(m => m.type === b.type && (!b.uses || K(b.uses).every(k => m.tiles.map(kind).includes(k)))); if (i < 0) bad = bad || 'no ' + b.type; return { type: b.type, index: i }; },
+      charleston: async v => { const b = next('charleston'); return { ids: v.players[0].hand.filter(i => K(b.junk).includes(kind(i))).slice(0, 3) }; },
+    };
+    const bot = s => ({ turn: async v => ({ type: 'discard', id: v.players[s].drawn }), claim: async () => ({ type: 'pass' }), charleston: async (v, o) => MJ.scriptPass(D, s, v, o) });
+    const e = new MJ.Engine({ rules: R, opt: { ...MJ.defaultOptions(R), ...D.opt }, n: 4, rng, length: 'hand', agents: [me, bot(1), bot(2), bot(3)], deck: ids => stack(ids, D, 4, R.handSize, rng), emit: async (t, d) => { const b = beats[0]; if (b && b.on === t && (b.seat == null || b.seat === d.seat)) beats.shift(); if (t === 'handEnd') res = d.result; } });
+    try { await e.playMatch(); } catch (x) { bad = bad || x.message; }
+    ok(`lesson ${L.id} plays through`, !bad && beats.length === 1 && beats[0].end, bad || JSON.stringify(beats));
+    ok(`lesson ${L.id} ends as the coach says`, res && res.winner === 0 && res.from === L.result.from && res.score.total === L.result.total && -res.deltas[res.from] === L.result.paid, res && JSON.stringify([res.winner, res.from, res.score, res.deltas]));
+  }
+}
 // ---- matching layouts -----------------------------------------------------
 if (MJ.layouts) {
   for (const L of Object.values(MJ.layouts)) {
